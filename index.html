@@ -883,6 +883,7 @@
 
   async function loadAllBounties() {
     // 1) Paint from snapshot immediately (offline-first)
+    //    snapshot.json + index.json are local so they don't go through the rate limiter
     try {
       const snap = await fetch('./snapshot.json', { cache: 'no-cache' });
       if (snap.ok) {
@@ -950,9 +951,7 @@
     liveDetailsLoading.add(key);
     const url = `https://poidh.xyz/${b._seed.chain}/bounty/${b._seed.id}/data`;
     try {
-      const r = await fetch(url, { headers: { 'Accept': 'application/json' }});
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const data = await r.json();
+      const data = await rateLimitedFetch(url);
       // Merge into our bounty object
       Object.assign(b, data, { _seed: b._seed, _slim: false });
       detailCache.set(key, data);
@@ -963,6 +962,68 @@
     } finally {
       liveDetailsLoading.delete(key);
     }
+  }
+
+  // ============ RATE LIMITER ============
+  // Per-host token bucket + global concurrency cap.
+  // Tuned to ~70% of naive rate (1 request per 250ms per host, max 4 in-flight).
+  const RATE_LIMIT_MS = 250;          // 1 request per 250ms per host
+  const MAX_CONCURRENCY = 4;          // at most 4 simultaneous outbound calls
+  const hostBuckets = new Map();      // host -> { tokens, queue, lastRefill }
+  let activeCalls = 0;
+  const waitingQueue = [];
+
+  function hostFromUrl(u) { try { return new URL(u).host; } catch { return 'unknown'; } }
+  function getBucket(host) {
+    let b = hostBuckets.get(host);
+    if (!b) { b = { tokens: 1, queue: [], lastRefill: Date.now() }; hostBuckets.set(host, b); }
+    return b;
+  }
+  function refillBucket(bucket) {
+    const now = Date.now();
+    const elapsed = now - bucket.lastRefill;
+    const tokensToAdd = Math.floor(elapsed / RATE_LIMIT_MS);
+    if (tokensToAdd > 0) {
+      bucket.tokens = Math.min(1, bucket.tokens + tokensToAdd);
+      bucket.lastRefill = now;
+    }
+  }
+
+  function rateLimitedFetch(url, options = {}) {
+    const host = hostFromUrl(url);
+    return new Promise((resolve, reject) => {
+      const tryRun = () => {
+        if (activeCalls >= MAX_CONCURRENCY) {
+          waitingQueue.push(tryRun);
+          return;
+        }
+        const bucket = getBucket(host);
+        refillBucket(bucket);
+        if (bucket.tokens < 1) {
+          const waitMs = RATE_LIMIT_MS - (Date.now() - bucket.lastRefill);
+          setTimeout(tryRun, Math.max(50, waitMs));
+          return;
+        }
+        bucket.tokens -= 1;
+        activeCalls++;
+        fetch(url, options)
+          .then(r => { activeCalls--; drainQueue(); resolve(r); })
+          .catch(e => { activeCalls--; drainQueue(); reject(e); });
+      };
+      tryRun();
+    });
+  }
+  function drainQueue() {
+    while (waitingQueue.length && activeCalls < MAX_CONCURRENCY) {
+      const next = waitingQueue.shift();
+      next();
+    }
+  }
+  // Expose for callers that need parsed JSON
+  async function rateLimitedFetchJson(url, options) {
+    const r = await rateLimitedFetch(url, options);
+    if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
+    return r.json();
   }
 
   // ============ FORMATTERS ============
