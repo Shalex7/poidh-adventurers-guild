@@ -507,6 +507,138 @@
       font-size: 12px;
       font-style: italic;
     }
+
+    /* ============ QUEST DETAIL MODAL ============ */
+    .quest-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.75);
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      backdrop-filter: blur(2px);
+    }
+    .quest-modal-content {
+      background: linear-gradient(180deg, var(--wood) 0%, var(--wood-dark) 100%);
+      border: 4px solid var(--gold);
+      box-shadow: 0 0 0 2px var(--poidh-red-dark), 0 12px 32px rgba(0,0,0,0.6);
+      max-width: 720px;
+      width: 100%;
+      max-height: 88vh;
+      overflow-y: auto;
+      padding: 20px;
+      position: relative;
+      color: var(--parchment);
+    }
+    .quest-modal-close {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: var(--poidh-red);
+      color: white;
+      border: 2px solid var(--poidh-red-dark);
+      width: 32px;
+      height: 32px;
+      font-family: inherit;
+      font-weight: 900;
+      cursor: pointer;
+    }
+    .quest-modal-close:hover { background: var(--poidh-red-dark); }
+    .modal-title {
+      font-size: 22px;
+      color: var(--gold);
+      font-weight: 900;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      text-shadow: 2px 2px 0 #000;
+      padding-right: 36px;
+      line-height: 1.2;
+    }
+    .modal-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 12px 0;
+      font-size: 11px;
+    }
+    .modal-meta-chip {
+      background: rgba(0,0,0,0.4);
+      border: 2px solid var(--gold-dark);
+      padding: 4px 8px;
+      color: var(--gold);
+    }
+    .modal-reward {
+      background: var(--guild-blue-darker);
+      border: 3px solid var(--gold-dark);
+      padding: 12px;
+      text-align: center;
+      margin: 12px 0;
+    }
+    .modal-reward-amount {
+      font-size: 32px;
+      color: var(--gold);
+      font-weight: 900;
+      letter-spacing: 2px;
+    }
+    .modal-description {
+      background: var(--parchment);
+      color: var(--text-dark);
+      padding: 12px;
+      border: 3px solid var(--parchment-shadow);
+      margin: 12px 0;
+      line-height: 1.5;
+      font-size: 12px;
+      max-height: 200px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .modal-claims {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+      gap: 8px;
+      margin: 12px 0;
+    }
+    .modal-claim {
+      background: var(--parchment);
+      border: 2px solid var(--wood);
+      padding: 6px;
+      color: var(--text-dark);
+    }
+    .modal-claim img {
+      width: 100%;
+      aspect-ratio: 1;
+      object-fit: cover;
+      background: var(--wood-dark);
+      border: 1px solid var(--wood);
+    }
+    .modal-claim-meta {
+      font-size: 9px;
+      color: var(--text-dark);
+      margin-top: 4px;
+      font-weight: bold;
+    }
+    .modal-claim-empty {
+      grid-column: 1 / -1;
+      text-align: center;
+      color: var(--parchment);
+      font-style: italic;
+      font-size: 11px;
+      padding: 20px;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .modal-loading {
+      text-align: center;
+      padding: 40px;
+      color: var(--gold);
+      font-size: 14px;
+    }
   </style>
 </head>
 <body>
@@ -615,6 +747,10 @@
 
       <button class="btn btn-accept" onclick="resetFilters()" style="width:100%;margin-top:8px">🔄 Reset Filters</button>
 
+      <button id="btn-show-all" class="btn btn-detail" style="width:100%;margin-top:6px;display:none" onclick="toggleShowAll()">
+        📜 Show All Bounties
+      </button>
+
       <div class="clerk-quote">
         "Adventurer! These scrolls summon heroes from across the four realms. Will you answer the call?"
       </div>
@@ -637,13 +773,20 @@
 
       <div class="manager-stat">
         <div class="manager-stat-value" id="stat-total-bounties">--</div>
-        <div class="manager-stat-label">Active Quests</div>
+        <div class="manager-stat-label">Loaded Quests</div>
+      </div>
+
+      <div class="manager-stat" id="stat-indexed-wrap" style="display:none">
+        <div class="manager-stat-value" id="stat-indexed-total">--</div>
+        <div class="manager-stat-label">Total Indexed</div>
       </div>
 
       <div class="manager-stat">
         <div class="manager-stat-value" id="stat-total-value">--</div>
         <div class="manager-stat-label">Total Reward Pool (USD)</div>
       </div>
+
+      <div id="live-counts" style="font-size:10px;color:var(--parchment);text-align:center;margin-top:4px;opacity:0.85"></div>
 
       <h3 style="color:var(--gold);font-size:11px;letter-spacing:1px;margin:14px 0 6px;text-transform:uppercase;text-shadow:1px 1px 0 #000">⚔️ Quests by Realm</h3>
       <div class="realm-bars" id="realm-bars"></div>
@@ -671,8 +814,17 @@
     ⚔️ Built for the <a href="https://poidh.xyz" target="_blank" rel="noopener">POIDH</a> Bounty Showcase ⚔️<br/>
     Zero npm deps · Single static HTML · Pin to IPFS &amp; go <br/>
     Data sourced live from <a href="https://docs.poidh.xyz" target="_blank" rel="noopener">poidh.xyz/[chain]/bounty/[id]/data</a><br/>
+    Indexed via <a href="https://github.com/yukigesho/poidh-indexer" target="_blank" rel="noopener">poidh-indexer</a> · 3,088+ bounties<br/>
     Share the guild: <a href="https://warpcast.com/~/compose?text=The%20Poidh%20Adventurer%27s%20Guild%20%E2%9A%94%EF%B8%8F%20%E2%80%94%20real%20onchain%20bounties%20as%20fantasy%20quests" target="_blank" rel="noopener">📣 cast to Farcaster</a>
   </footer>
+
+  <!-- =================== QUEST DETAIL MODAL =================== -->
+  <div id="quest-modal" class="quest-modal" style="display:none" onclick="if(event.target===this)closeQuestModal()">
+    <div class="quest-modal-content">
+      <button class="quest-modal-close" onclick="closeQuestModal()">✕</button>
+      <div id="quest-modal-body">Loading...</div>
+    </div>
+  </div>
 
   <!-- =================== APP LOGIC =================== -->
   <script>
@@ -684,84 +836,133 @@
      ============================================================ */
   'use strict';
 
-  // Curated seed of bounty IDs across all 4 chains
-  const SEED = [
-    { chain: 'mainnet', id: 20 },
-    { chain: 'mainnet', id: 5 },
-    { chain: 'mainnet', id: 10 },
-    { chain: 'mainnet', id: 1 },
-    { chain: 'arbitrum', id: 30 },
-    { chain: 'arbitrum', id: 100 },
-    { chain: 'arbitrum', id: 200 },
-    { chain: 'arbitrum', id: 50 },
-    { chain: 'base', id: 1000 },
-    { chain: 'base', id: 1200 },
-    { chain: 'base', id: 5 },
-    { chain: 'base', id: 100 },
-    { chain: 'base', id: 20 },
-    { chain: 'base', id: 30 },
-    { chain: 'degen', id: 1200 },
-    { chain: 'degen', id: 200 },
-    { chain: 'degen', id: 1000 },
-    { chain: 'degen', id: 30 },
-    { chain: 'degen', id: 50 },
-    { chain: 'degen', id: 100 },
-  ];
-
+  // ============ CONSTANTS ============
   const CHAIN_META = {
-    mainnet: { name: 'Ethereum',     icon: 'Ξ',  realm: 'Ethereum Mainnet' },
-    arbitrum: { name: 'Arbitrum',     icon: 'A',  realm: 'Arbitrum One' },
-    base:     { name: 'Base',         icon: 'B',  realm: 'Base Network' },
-    degen:    { name: 'Degen',        icon: 'D',  realm: 'Degen Chain' },
+    mainnet: { name: 'Ethereum', realm: 'Ethereum Mainnet' },
+    arbitrum: { name: 'Arbitrum', realm: 'Arbitrum One' },
+    base:     { name: 'Base',     realm: 'Base Network' },
+    degen:    { name: 'Degen',    realm: 'Degen Chain' },
   };
+  const CHAIN_ID = { mainnet: 1, arbitrum: 42161, base: 8453, degen: 666666666 };
 
-  // App state
-  let allBounties = [];
+  // ============ DATA LAYER ============
+  // The snapshot ships with the page (offline-first paint).
+  // The full index is fetched from our deployed /index.json (built from the POIDH indexer).
+  // Per-bounty details (claims, full description) are fetched live from poidh.xyz on demand.
+
+  let snapshotData = [];     // [{chain, id, title, amount, currency, inProgress, isVoting, isCanceled, isMultiplayer, hasClaims, issuer}]
+  let allBounties = [];      // Hydrated bounties with full fields
   let filteredBounties = [];
+  let detailCache = new Map(); // chain:id -> {claims, description, ...}
+  let liveDetailsLoading = new Set();
+  let showingAll = false;     // whether the user requested the full 3000+ bounty view
 
-  // ============ FETCH ============
-  async function fetchBounty(chain, id) {
-    const url = `https://poidh.xyz/${chain}/bounty/${id}/data`;
-    try {
-      const r = await fetch(url, { headers: { 'Accept': 'application/json' }});
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return await r.json();
-    } catch (e) {
-      console.warn(`Failed to fetch ${url}: ${e.message}`);
-      return null;
-    }
+  // Normalize a snapshot row into the shape the rest of the app uses
+  function normalizeSnapshot(s) {
+    return {
+      _seed: { chain: s.chain, id: s.id },
+      id: s.id,
+      chainId: CHAIN_ID[s.chain],
+      title: s.title,
+      description: '',
+      amount: s.amount,
+      currency: s.currency,
+      issuer: s.issuer || '',
+      createdAt: s.createdAt || 0,
+      inProgress: s.inProgress !== false,
+      isVoting: !!s.isVoting,
+      isCanceled: !!s.isCanceled,
+      isMultiplayer: !!s.isMultiplayer,
+      hasClaims: !!s.hasClaims,
+      hasParticipants: false,
+      priceUsd: s.priceUsd || null,
+      claims: [],
+      _slim: true,   // marker so we know to fetch details lazily
+    };
   }
 
   async function loadAllBounties() {
-    // 1) Paint the snapshot immediately so the page is never blank (resilient + fast first paint)
+    // 1) Paint from snapshot immediately (offline-first)
     try {
       const snap = await fetch('./snapshot.json', { cache: 'no-cache' });
       if (snap.ok) {
         const data = await snap.json();
-        allBounties = (data.bounties || []).map(b => ({ ...b, _seed: { chain: b.chain, id: b.id }}));
+        snapshotData = data.bounties || [];
+        allBounties = snapshotData.map(normalizeSnapshot);
         applyFilters();
-        document.getElementById('ticker').textContent = `📜 ${allBounties.length} Quests (cached snapshot)`;
+        const meta = data._meta || {};
+        const total = meta.counts?.total || allBounties.length;
+        document.getElementById('ticker').textContent =
+          `📜 ${allBounties.length} of ${total} quests (cached snapshot)`;
+        if (meta.counts) {
+          document.getElementById('live-counts').textContent =
+            `📊 ${meta.counts.active || 0} active quests across 4 realms (${meta.counts.curated || 0} in seed)`;
+        }
       }
     } catch (e) {
-      // No snapshot, or fetch failed — start empty
+      console.warn('Snapshot load failed:', e);
     }
 
-    // 2) Fetch live data in the background and merge. Live wins over snapshot.
-    const results = await Promise.allSettled(
-      SEED.map(s => fetchBounty(s.chain, s.id))
-    );
-    const live = results
-      .map((r, i) => r.status === 'fulfilled' && r.value ? { ...r.value, _seed: SEED[i] } : null)
-      .filter(Boolean);
+    // 2) Fetch the full index in the background (3088 bounties)
+    try {
+      const idx = await fetch('./index.json', { cache: 'no-cache' });
+      if (idx.ok) {
+        const data = await idx.json();
+        // Merge: prefer snapshot for fields the snapshot has, fill in missing with index entry
+        const snapMap = new Map(allBounties.map(b => [`${b._seed.chain}:${b._seed.id}`, b]));
+        for (const s of (data.bounties || [])) {
+          const key = `${s.c}:${s.i}`;
+          if (!snapMap.has(key)) {
+            // Convert short keys to long for normalization
+            const norm = normalizeSnapshot({
+              chain: s.c, id: s.i, title: s.t, amount: s.a, currency: s.cu,
+              inProgress: s.ip, isVoting: s.iv, isCanceled: s.ic,
+              isMultiplayer: s.im, hasClaims: s.hc, issuer: s.is, createdAt: s.ca,
+            });
+            snapMap.set(key, norm);
+          }
+        }
+        allBounties = Array.from(snapMap.values());
+        const meta = data._meta || {};
+        const totalIndexed = meta.count || allBounties.length;
+        applyFilters();
+        document.getElementById('ticker').textContent =
+          `⚔️ ${allBounties.length} quests loaded · ${totalIndexed.toLocaleString()} total indexed · Accept the call!`;
+        document.getElementById('live-counts').textContent =
+          `📊 ${totalIndexed.toLocaleString()} total bounties indexed via indexer.poidh.xyz`;
+        // Reveal the "Total Indexed" stat and the "Show All" button
+        const totalWrap = document.getElementById('stat-indexed-wrap');
+        if (totalWrap) totalWrap.style.display = '';
+        document.getElementById('stat-indexed-total').textContent = totalIndexed.toLocaleString();
+        const showAllBtn = document.getElementById('btn-show-all');
+        if (showAllBtn) showAllBtn.style.display = '';
+      }
+    } catch (e) {
+      console.warn('Index load failed:', e);
+    }
+  }
 
-    // Merge: live replaces any matching snapshot entry
-    const byKey = new Map();
-    for (const b of allBounties) byKey.set(`${b._seed.chain}:${b._seed.id}`, b);
-    for (const b of live) byKey.set(`${b._seed.chain}:${b._seed.id}`, b);
-    allBounties = Array.from(byKey.values());
-
-    applyFilters();
-    document.getElementById('ticker').textContent = `📜 ${live.length} live · ${allBounties.length} total · ⚔️ Accept the call!`;
+  // Fetch full details (claims, description) for a single bounty on demand
+  async function fetchBountyDetails(b) {
+    const key = `${b._seed.chain}:${b._seed.id}`;
+    if (detailCache.has(key)) return detailCache.get(key);
+    if (liveDetailsLoading.has(key)) return null;
+    liveDetailsLoading.add(key);
+    const url = `https://poidh.xyz/${b._seed.chain}/bounty/${b._seed.id}/data`;
+    try {
+      const r = await fetch(url, { headers: { 'Accept': 'application/json' }});
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = await r.json();
+      // Merge into our bounty object
+      Object.assign(b, data, { _seed: b._seed, _slim: false });
+      detailCache.set(key, data);
+      return data;
+    } catch (e) {
+      console.warn(`Failed to fetch details for ${url}: ${e.message}`);
+      return null;
+    } finally {
+      liveDetailsLoading.delete(key);
+    }
   }
 
   // ============ FORMATTERS ============
@@ -970,26 +1171,121 @@
     const grid = document.getElementById('quest-grid');
     const stats = document.getElementById('board-stats');
 
+    // Cap rendered cards to keep DOM snappy; user can opt-in to more
+    const HARD_CAP = showingAll ? 1200 : 200;
+    const toRender = filteredBounties.slice(0, HARD_CAP);
+
     if (filteredBounties.length === 0) {
       grid.innerHTML = '<div class="empty">No quests match these filters. Try resetting!</div>';
     } else {
-      grid.innerHTML = filteredBounties.map(renderQuestCard).join('');
+      grid.innerHTML = toRender.map(renderQuestCard).join('');
+      // Attach click handlers for opening the detail modal
+      grid.querySelectorAll('.quest-card').forEach((el, i) => {
+        el.addEventListener('click', (e) => {
+          // Ignore clicks on the action buttons (they have their own handlers)
+          if (e.target.closest('.quest-actions')) return;
+          openQuestModal(toRender[i]);
+        });
+        el.style.cursor = 'pointer';
+      });
     }
 
     // Stats pills
     const openCount = filteredBounties.filter(b => statusOf(b) === 'OPEN').length;
     const voteCount = filteredBounties.filter(b => statusOf(b) === 'VOTE').length;
     const pastCount = filteredBounties.filter(b => statusOf(b) === 'PAST').length;
+    const capNote = filteredBounties.length > HARD_CAP
+      ? ` <span style="color:var(--poidh-red)">(showing ${HARD_CAP})</span>`
+      : '';
     stats.innerHTML = `
       <span class="stat-pill">⚡ ${openCount} OPEN</span>
       <span class="stat-pill">🗳 ${voteCount} VOTING</span>
       <span class="stat-pill">✓ ${pastCount} PAST</span>
+      <span class="stat-pill">📊 ${filteredBounties.length} match${capNote}</span>
     `;
 
     // Update ticker
     const chainsCount = new Set(filteredBounties.map(b => b._seed.chain)).size;
     document.getElementById('ticker').textContent = `📜 ${filteredBounties.length} Quests · ${chainsCount} Realms · ⚔️ Accept the call!`;
   }
+
+  // ============ QUEST DETAIL MODAL ============
+  async function openQuestModal(b) {
+    const modal = document.getElementById('quest-modal');
+    const body = document.getElementById('quest-modal-body');
+    modal.style.display = 'flex';
+    body.innerHTML = '<div class="modal-loading">⚔️ Summoning quest scroll...</div>';
+
+    // Lazy-fetch full details (cached after first call)
+    await fetchBountyDetails(b);
+
+    const s = statusOf(b);
+    const reward = formatAmount(b.amount, b.currency);
+    const cur = (b.currency || 'eth').toUpperCase();
+    const realm = CHAIN_META[b._seed.chain].realm;
+    const description = b.description && b.description.trim() ? b.description : '(no description provided)';
+    const claims = b.claims || [];
+
+    body.innerHTML = `
+      <div class="modal-title">${escapeHtml(b.title || 'Untitled Quest')}</div>
+      <div class="modal-meta">
+        <span class="modal-meta-chip">⚔️ Quest #${b._seed.id}</span>
+        <span class="modal-meta-chip">🌍 ${realm}</span>
+        <span class="modal-meta-chip">${pixelRealmIcon(b._seed.chain)} ${CHAIN_META[b._seed.chain].name}</span>
+        <span class="modal-meta-chip">${pixelCoin(b.currency)} ${reward} ${cur}</span>
+        <span class="modal-meta-chip">👤 ${shortAddr(b.issuer)}</span>
+        <span class="modal-meta-chip">${statusLabel(s)}</span>
+        <span class="modal-meta-chip">${b.isMultiplayer ? '👥 Open' : '🎯 Solo'}</span>
+      </div>
+
+      <div class="modal-reward">
+        <div style="color:var(--parchment);font-size:11px;letter-spacing:1px">REWARD</div>
+        <div class="modal-reward-amount">${reward} ${cur}</div>
+        ${b.priceUsd ? `<div style="color:var(--parchment);font-size:11px;margin-top:4px">≈ $${(Number(b.priceUsd) * Number(BigInt(b.amount||'0'))/1e18).toFixed(2)}</div>` : ''}
+      </div>
+
+      <h3 style="color:var(--gold);font-size:12px;letter-spacing:1px;margin:14px 0 6px;text-transform:uppercase">📜 Quest Description</h3>
+      <div class="modal-description">${escapeHtml(description)}</div>
+
+      <h3 style="color:var(--gold);font-size:12px;letter-spacing:1px;margin:14px 0 6px;text-transform:uppercase">⚔️ Claims (${claims.length})</h3>
+      <div class="modal-claims">
+        ${claims.length === 0
+          ? '<div class="modal-claim-empty">No claims submitted yet — be the first hero!</div>'
+          : claims.map(c => `
+            <a class="modal-claim" href="${escapeAttr(c.url || c.imageUrl || '#')}" target="_blank" rel="noopener" style="text-decoration:none">
+              ${(c.imageUrl || c.url)
+                ? `<img src="${escapeAttr(c.imageUrl || c.url)}" alt="claim" loading="lazy" onerror="this.style.display='none'"/>`
+                : '<div style="aspect-ratio:1;background:var(--wood-dark);display:flex;align-items:center;justify-content:center;color:var(--gold);font-size:20px">📷</div>'}
+              <div class="modal-claim-meta">
+                #${c.claimId || c.id || '?'} ${c.farcasterHandle ? '@' + c.farcasterHandle : (c.issuerName || shortAddr(c.issuerAddress || c.issuer || ''))}
+              </div>
+            </a>
+          `).join('')
+        }
+      </div>
+
+      <div class="modal-actions">
+        <a class="btn btn-accept" href="${poidhUrl(b)}" target="_blank" rel="noopener" style="flex:1">⚔️ Accept Quest on poidh.xyz</a>
+        <a class="btn btn-share" href="${shareUrl(b)}" target="_blank" rel="noopener" style="flex:1">📣 Cast to Farcaster</a>
+        <a class="btn btn-detail" href="${poidhDataUrl(b)}" target="_blank" rel="noopener">📊 JSON</a>
+      </div>
+    `;
+  }
+
+  function closeQuestModal() {
+    document.getElementById('quest-modal').style.display = 'none';
+  }
+
+  function toggleShowAll() {
+    showingAll = !showingAll;
+    const btn = document.getElementById('btn-show-all');
+    if (btn) btn.innerHTML = showingAll ? '🎯 Show Curated (120)' : '📜 Show All 3,088 Bounties';
+    renderBoard();
+  }
+  // Expose to inline onclick handlers
+  window.openQuestModal = openQuestModal;
+  window.closeQuestModal = closeQuestModal;
+  window.toggleShowAll = toggleShowAll;
 
   // ============ FILTERS ============
   function applyFilters() {
@@ -1051,6 +1347,9 @@
   }
 
   // ============ BOOT ============
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeQuestModal();
+  });
   loadAllBounties();
   </script>
 </body>
