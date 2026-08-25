@@ -724,11 +724,20 @@
       <div class="filter-group">
         <label class="filter-label">🎯 Status</label>
         <select class="filter-select" id="filter-status">
-          <option value="all">All Statuses</option>
-          <option value="OPEN">⚡ Open / Active</option>
-          <option value="VOTE">🗳️ Voting in Progress</option>
-          <option value="PAST">✓ Past / Completed</option>
+          <option value="active" selected>⚡ Active Only (Open + Voting)</option>
+          <option value="OPEN">⚡ Open / New</option>
+          <option value="VOTE">🗳 Voting In Progress</option>
+          <option value="PAST">✓ Past / Accepted (Paid)</option>
+          <option value="CANCEL">✗ Cancelled</option>
+          <option value="all">📜 Show Everything</option>
         </select>
+      </div>
+
+      <div class="filter-group" style="display:flex;align-items:center;gap:6px;padding:6px 0">
+        <input type="checkbox" id="toggle-show-past" style="width:auto;height:auto;accent-color:var(--poidh-red)"/>
+        <label for="toggle-show-past" style="font-size:10px;color:var(--gold);letter-spacing:1px;text-transform:uppercase;cursor:pointer">
+          Include past / cancelled in board
+        </label>
       </div>
 
       <div class="filter-group">
@@ -773,7 +782,7 @@
 
       <div class="manager-stat">
         <div class="manager-stat-value" id="stat-total-bounties">--</div>
-        <div class="manager-stat-label">Loaded Quests</div>
+        <div class="manager-stat-label">Active Quests</div>
       </div>
 
       <div class="manager-stat" id="stat-indexed-wrap" style="display:none">
@@ -802,10 +811,14 @@
   <!-- =================== HALL OF HEROES =================== -->
   <section class="hall-of-heroes">
     <div class="panel">
-      <div class="panel-title">🏛 Hall of Heroes — Past Conquests</div>
+      <div class="panel-title" style="display:flex;justify-content:space-between;align-items:center">
+        <span>🏛 Hall of Heroes — Past Conquests</span>
+        <span id="hall-count" style="font-size:9px;color:var(--parchment);font-weight:normal;text-shadow:none;text-transform:none;letter-spacing:0;background:none;border:none;padding:0;margin:0">— past conquests archived</span>
+      </div>
       <div class="hall-grid" id="hall-grid">
         <div class="loading">Forging trophies</div>
       </div>
+      <div id="hall-more"></div>
     </div>
   </section>
 
@@ -1163,34 +1176,60 @@
   }
 
   function renderHallOfHeroes() {
-    const past = allBounties.filter(b => statusOf(b) === 'PAST').sort((a,b) => Number(BigInt(b.amount||'0')) > Number(BigInt(a.amount||'0')) ? -1 : 1);
+    // Always show past conquests here regardless of the active filter.
+    // Sorts by reward DESC and shows the top 20 (or all if "show all" is on).
+    const past = allBounties
+      .filter(b => statusOf(b) === 'PAST')
+      .sort((a, b) => Number(BigInt(b.amount||'0')) - Number(BigInt(a.amount||'0')));
     const el = document.getElementById('hall-grid');
-    if (past.length === 0) {
+    const countEl = document.getElementById('hall-count');
+    const total = past.length;
+    if (countEl) countEl.textContent = `${total.toLocaleString()} past conquests archived`;
+    if (total === 0) {
       el.innerHTML = '<div class="empty">No past quests yet...</div>';
       return;
     }
-    el.innerHTML = past.slice(0, 16).map(b => `
+    const slice = past.slice(0, showingAllHall ? total : 20);
+    el.innerHTML = slice.map(b => `
       <a class="hero-tile" href="${poidhUrl(b)}" target="_blank" rel="noopener" style="text-decoration:none">
         <div class="chain-tag">${pixelRealmIcon(b._seed.chain)} ${CHAIN_META[b._seed.chain].name.toUpperCase()}</div>
         <div class="hero-title">${escapeHtml((b.title || '').slice(0, 50))}</div>
         <div class="hero-amount">${formatAmount(b.amount, b.currency)} ${(b.currency||'eth').toUpperCase()}</div>
       </a>
     `).join('');
+    // Add a "show more" button if there are more
+    const moreWrap = document.getElementById('hall-more');
+    if (moreWrap) {
+      moreWrap.innerHTML = (!showingAllHall && total > 20)
+        ? `<button class="btn btn-detail" style="width:100%;margin-top:12px" onclick="toggleShowAllHall()">📜 Show all ${total.toLocaleString()} past quests</button>`
+        : '';
+    }
   }
 
+  let showingAllHall = false;
+  function toggleShowAllHall() {
+    showingAllHall = !showingAllHall;
+    renderHallOfHeroes();
+  }
+  window.toggleShowAllHall = toggleShowAllHall;
+
   function renderManager() {
-    const total = allBounties.length;
-    document.getElementById('stat-total-bounties').textContent = total;
-    const totalUsd = allBounties.reduce((acc, b) => {
+    // Active = OPEN + VOTE (what the default board view shows)
+    const active = allBounties.filter(b => statusOf(b) === 'OPEN' || statusOf(b) === 'VOTE');
+    const pastCount = allBounties.filter(b => statusOf(b) === 'PAST').length;
+    const cancelCount = allBounties.filter(b => statusOf(b) === 'CANCEL').length;
+
+    document.getElementById('stat-total-bounties').textContent = active.length.toLocaleString();
+    const totalUsd = active.reduce((acc, b) => {
       const amt = Number(BigInt(b.amount||'0'))/1e18;
       const usd = Number(b.priceUsd || 0);
       return acc + amt * usd;
     }, 0);
     document.getElementById('stat-total-value').textContent = totalUsd >= 1000 ? '$' + (totalUsd/1000).toFixed(1) + 'K' : '$' + totalUsd.toFixed(0);
 
-    // Realm bars
+    // Realm bars (active only)
     const realmCounts = {};
-    allBounties.forEach(b => {
+    active.forEach(b => {
       realmCounts[b._seed.chain] = (realmCounts[b._seed.chain] || 0) + 1;
     });
     const max = Math.max(1, ...Object.values(realmCounts));
@@ -1204,9 +1243,9 @@
       </div>`;
     }).join('');
 
-    // Leaderboard (top issuers)
+    // Leaderboard (top issuers across all bounties - shows who's most active)
     const issuers = {};
-    allBounties.forEach(b => {
+    active.forEach(b => {
       const k = b.issuer?.toLowerCase();
       if (!k) return;
       issuers[k] = (issuers[k] || { addr: b.issuer, count: 0, total: 0 });
@@ -1215,13 +1254,13 @@
     });
     const top = Object.values(issuers).sort((a,b) => b.count - a.count).slice(0, 5);
     document.getElementById('leaderboard').innerHTML = top.length === 0
-      ? '<div class="empty" style="font-size:10px">No data yet</div>'
+      ? '<div class="empty" style="font-size:10px">No active givers yet</div>'
       : top.map((it, i) => `<div class="leaderboard-row"><span>${i+1}. ${shortAddr(it.addr)}</span><span>${it.count} quests</span></div>`).join('');
 
-    // Activity feed (most recent 5)
-    const recent = [...allBounties].sort((a,b) => Number(b.createdAt) - Number(a.createdAt)).slice(0, 6);
+    // Activity feed (most recent active bounties)
+    const recent = [...active].sort((a,b) => Number(b.createdAt) - Number(a.createdAt)).slice(0, 6);
     document.getElementById('activity-feed').innerHTML = recent.length === 0
-      ? '<div class="empty" style="font-size:10px">Loading...</div>'
+      ? '<div class="empty" style="font-size:10px">No active quests</div>'
       : recent.map(b => {
         const s = statusOf(b);
         return `<div class="activity-item">${pixelRealmIcon(b._seed.chain)} <strong>${statusLabel(s)}</strong> · ${escapeHtml((b.title||'').slice(0, 40))} <span style="color:var(--gold)">${formatAmount(b.amount, b.currency)} ${(b.currency||'eth').toUpperCase()}</span></div>`;
@@ -1352,16 +1391,33 @@
   function applyFilters() {
     const chain = document.getElementById('filter-chain').value;
     const type = document.getElementById('filter-type').value;
-    const status = document.getElementById('filter-status').value;
+    const showPast = document.getElementById('toggle-show-past').checked;
+    // If "Include past" checkbox is on, ignore the status dropdown and show everything
+    const status = showPast ? 'all' : document.getElementById('filter-status').value;
     const sort = document.getElementById('filter-sort').value;
     const search = (document.getElementById('filter-search').value || '').toLowerCase();
+
+    // Disable the status dropdown when the checkbox is overriding it
+    const statusSelect = document.getElementById('filter-status');
+    if (statusSelect) {
+      statusSelect.disabled = showPast;
+      statusSelect.style.opacity = showPast ? '0.4' : '1';
+    }
 
     filteredBounties = allBounties.filter(b => {
       if (chain !== 'all' && b._seed.chain !== chain) return false;
       if (type === 'solo' && b.isMultiplayer) return false;
       if (type === 'open' && !b.isMultiplayer) return false;
       const s = statusOf(b);
-      if (status !== 'all' && s !== status) return false;
+      // Status filter logic:
+      //   "active" (default) → OPEN or VOTE only, excludes past + cancelled
+      //   "all"              → include every status
+      //   specific value     → only that status
+      if (status === 'active') {
+        if (s !== 'OPEN' && s !== 'VOTE') return false;
+      } else if (status !== 'all') {
+        if (s !== status) return false;
+      }
       if (search && !(b.title || '').toLowerCase().includes(search) && !(b.description || '').toLowerCase().includes(search)) return false;
       return true;
     });
@@ -1382,9 +1438,10 @@
   function resetFilters() {
     document.getElementById('filter-chain').value = 'all';
     document.getElementById('filter-type').value = 'all';
-    document.getElementById('filter-status').value = 'all';
+    document.getElementById('filter-status').value = 'active';
     document.getElementById('filter-sort').value = 'value';
     document.getElementById('filter-search').value = '';
+    document.getElementById('toggle-show-past').checked = false;
     applyFilters();
   }
 
@@ -1400,6 +1457,7 @@
   ['filter-chain','filter-type','filter-status','filter-sort'].forEach(id => {
     document.getElementById(id).addEventListener('change', applyFilters);
   });
+  document.getElementById('toggle-show-past').addEventListener('change', applyFilters);
   document.getElementById('filter-search').addEventListener('input', debounce(applyFilters, 200));
 
   function debounce(fn, ms) {
