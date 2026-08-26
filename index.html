@@ -232,6 +232,51 @@
     }
     .quest-card:hover { transform: translate(-2px, -2px); }
 
+    /* Past / cancelled: faded, locked, distinctly different */
+    .quest-card.is-past {
+      background: linear-gradient(135deg, #d4c4a0 0%, #a89878 100%);
+      opacity: 0.78;
+    }
+    .quest-card.is-past .quest-title { color: #5a4830; text-decoration: line-through; text-decoration-color: rgba(90,72,48,0.4); }
+    .quest-card.is-past .reward-block { background: #2a2520; color: #c0a878; }
+    .quest-card.is-past .pin { opacity: 0.5; }
+    .quest-card.is-cancel {
+      background: linear-gradient(135deg, #c4a8a8 0%, #8a6a6a 100%);
+      opacity: 0.65;
+    }
+    .quest-card.is-cancel .quest-title { color: #5a2a2a; text-decoration: line-through; }
+    .quest-card.is-cancel .reward-block { background: #2a1a1a; color: #c08888; }
+    .quest-card.is-cancel::after {
+      content: 'CANCELLED';
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%) rotate(-15deg);
+      background: var(--poidh-red);
+      color: white;
+      font-size: 18px;
+      font-weight: 900;
+      letter-spacing: 4px;
+      padding: 6px 16px;
+      border: 3px solid white;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+      pointer-events: none;
+      z-index: 5;
+    }
+    .quest-card.paid-badge::before {
+      content: '✓ PAID';
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: #2d5a2d;
+      color: #aaffaa;
+      font-size: 8px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      padding: 2px 5px;
+      border: 1px solid #5cff5c;
+      z-index: 4;
+    }
+
     .pin {
       position: absolute;
       top: -8px;
@@ -433,16 +478,35 @@
     .activity-item:last-child { border-bottom: none; }
 
     /* ============ HALL OF HEROES ============ */
+    .recent-strip, .hall-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 10px;
+    }
+    .recently-concluded {
+      max-width: 1600px;
+      margin: 20px auto 0;
+      padding: 0 16px;
+    }
     .hall-of-heroes {
       max-width: 1600px;
       margin: 20px auto;
       padding: 0 16px;
     }
-    .hall-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-      gap: 10px;
+    .recent-tile {
+      background: linear-gradient(180deg, #2a2520 0%, #1a1610 100%);
+      border: 3px solid var(--gold-dark);
+      padding: 6px 8px;
+      text-align: center;
+      text-decoration: none;
+      display: block;
+      transition: transform 0.1s;
     }
+    .recent-tile:hover { transform: translate(-2px, -2px); }
+    .recent-tile .chain-tag { font-size: 8px; color: var(--gold); letter-spacing: 1px; }
+    .recent-tile .tile-title { font-size: 9px; color: var(--parchment); margin: 4px 0; line-height: 1.2; height: 22px; overflow: hidden; }
+    .recent-tile .tile-amount { font-size: 11px; color: var(--gold); font-weight: 900; }
+    .recent-tile .tile-paid { font-size: 8px; color: #5cff5c; font-weight: 900; letter-spacing: 1px; margin-top: 2px; }
     .hero-tile {
       background: var(--wood-dark);
       border: 3px solid var(--wood);
@@ -808,6 +872,17 @@
     </aside>
   </main>
 
+  <!-- =================== RECENTLY CONCLUDED (mini-strip) =================== -->
+  <section class="recently-concluded" id="recently-concluded" style="display:none">
+    <div class="panel">
+      <div class="panel-title" style="display:flex;justify-content:space-between;align-items:center">
+        <span>🕯 Recently Concluded</span>
+        <span id="recent-count" style="font-size:9px;color:var(--parchment);font-weight:normal;text-shadow:none;text-transform:none;letter-spacing:0;background:none;border:none;padding:0;margin:0">last 10 paid quests</span>
+      </div>
+      <div class="recent-strip" id="recent-strip"></div>
+    </div>
+  </section>
+
   <!-- =================== HALL OF HEROES =================== -->
   <section class="hall-of-heroes">
     <div class="panel">
@@ -1135,8 +1210,13 @@
     const rewardUsd = b.priceUsd ? `≈ $${(Number(b.priceUsd) * Number(BigInt(b.amount))/1e18).toFixed(2)}` : '';
     const isMulti = b.isMultiplayer;
 
+    // Style modifiers based on status
+    const statusClass = status === 'PAST' ? 'is-past paid-badge'
+                      : status === 'CANCEL' ? 'is-cancel'
+                      : '';
+
     return `
-      <article class="quest-card">
+      <article class="quest-card ${statusClass}">
         ${pixelPin()}
         <div class="quest-id">⚔ QUEST #${b._seed.id} · ${CHAIN_META[b._seed.chain].realm} ⚔</div>
         <h3 class="quest-title">${escapeHtml(b.title || 'Untitled Quest')}</h3>
@@ -1212,6 +1292,37 @@
     renderHallOfHeroes();
   }
   window.toggleShowAllHall = toggleShowAllHall;
+
+  // ============ RECENTLY CONCLUDED (mini-strip) ============
+  // Shows the 10 most recent PAID quests, sorted by newest first.
+  // Revealed only when we have at least one past bounty.
+  function renderRecentlyConcluded() {
+    const section = document.getElementById('recently-concluded');
+    const strip = document.getElementById('recent-strip');
+    const count = document.getElementById('recent-count');
+    if (!section || !strip) return;
+
+    const past = allBounties
+      .filter(b => statusOf(b) === 'PAST' && Number(b.createdAt) > 0)
+      .sort((a, b) => Number(b.createdAt) - Number(a.createdAt))
+      .slice(0, 10);
+
+    if (past.length === 0) {
+      section.style.display = 'none';
+      return;
+    }
+    section.style.display = '';
+    if (count) count.textContent = `last ${past.length} paid quests`;
+
+    strip.innerHTML = past.map(b => `
+      <a class="recent-tile" href="${poidhUrl(b)}" target="_blank" rel="noopener">
+        <div class="chain-tag">${pixelRealmIcon(b._seed.chain)} ${CHAIN_META[b._seed.chain].name.toUpperCase()}</div>
+        <div class="tile-title">${escapeHtml((b.title || '').slice(0, 50))}</div>
+        <div class="tile-amount">${formatAmount(b.amount, b.currency)} ${(b.currency||'eth').toUpperCase()}</div>
+        <div class="tile-paid">✓ PAID</div>
+      </a>
+    `).join('');
+  }
 
   function renderManager() {
     // Active = OPEN + VOTE (what the default board view shows)
@@ -1433,6 +1544,8 @@
 
     renderBoard();
     renderManager();
+    renderHallOfHeroes();
+    renderRecentlyConcluded();
   }
 
   function resetFilters() {
