@@ -977,7 +977,12 @@
       if (snap.ok) {
         const data = await snap.json();
         snapshotData = data.bounties || [];
-        allBounties = snapshotData.map(normalizeSnapshot);
+        // Snapshot rows use short keys (c, i, t, ...); normalizeSnapshot expects long
+        allBounties = snapshotData.map(s => normalizeSnapshot({
+          chain: s.c, id: s.i, title: s.t, amount: s.a, currency: s.cu,
+          inProgress: s.ip, isVoting: s.iv, isCanceled: s.ic,
+          isMultiplayer: s.im, hasClaims: s.hc, issuer: s.is, createdAt: s.ca,
+        }));
         applyFilters();
         const meta = data._meta || {};
         const total = meta.counts?.total || allBounties.length;
